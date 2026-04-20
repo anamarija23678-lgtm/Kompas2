@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Compass">
+<meta name="theme-color" content="#000000">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-192.png">
+<title>AR Compass HUD</title>
+<style>
+* { margin:0; padding:0; box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+html,body { width:100%; height:100%; overflow:hidden; background:#000; font-family:'Courier New',monospace; }
+#wrap { position:fixed; inset:0; }
+video { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; }
+.scanlines { position:absolute; inset:0; pointer-events:none; background:repeating-linear-gradient(to bottom,transparent 0,transparent 3px,rgba(0,255,180,.012) 3px,rgba(0,255,180,.012) 4px); }
+
+#tape-wrap { width:100%; overflow:hidden; position:relative; height:54px; }
+#tape { display:flex; align-items:flex-start; position:absolute; top:0; height:54px; will-change:transform; }
+.tick { display:inline-flex; flex-direction:column; align-items:center; width:14px; flex-shrink:0; }
+.tl { width:1.5px; }
+.tl.maj { height:22px; background:#00ffb4; }
+.tl.sem { height:14px; background:rgba(0,255,180,.7); }
+.tl.min { height:8px; background:rgba(0,255,180,.35); }
+.tl.xs  { height:4px; background:rgba(0,255,180,.2); }
+.tlb { font-size:8px; color:#00ffb4; margin-top:2px; font-weight:700; letter-spacing:.5px; height:11px; line-height:11px; white-space:nowrap; }
+
+#ptr { position:absolute; top:0; left:50%; transform:translateX(-50%); display:flex; flex-direction:column; align-items:center; pointer-events:none; }
+#ptr-tri { width:0; height:0; border-left:7px solid transparent; border-right:7px solid transparent; border-top:13px solid #fff; }
+#ptr-line { width:2px; height:41px; background:rgba(255,255,255,.75); }
+
+#overlay { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:space-between; padding:18px 0 max(env(safe-area-inset-bottom),20px); pointer-events:none; }
+
+#dbox { background:rgba(0,0,0,.52); border:1px solid rgba(0,255,180,.55); padding:8px 32px 12px; border-radius:4px; text-align:center; }
+#dnum { font-size:56px; color:#fff; font-weight:700; letter-spacing:4px; line-height:1; }
+#dlbl { font-size:20px; color:#00ffb4; letter-spacing:8px; margin-top:4px; }
+
+#xhair { position:absolute; top:50%; left:50%; transform:translate(-50%,-58%); width:72px; height:72px; pointer-events:none; }
+.xh { position:absolute; top:50%; left:0; right:0; height:1px; background:rgba(0,255,180,.4); transform:translateY(-50%); }
+.xv { position:absolute; left:50%; top:0; bottom:0; width:1px; background:rgba(0,255,180,.4); transform:translateX(-50%); }
+.xring { position:absolute; top:50%; left:50%; width:22px; height:22px; border:1px solid rgba(0,255,180,.4); border-radius:50%; transform:translate(-50%,-50%); }
+.xdot { position:absolute; top:50%; left:50%; width:5px; height:5px; background:#00ffb4; border-radius:50%; transform:translate(-50%,-50%); }
+
+.cor { position:absolute; width:20px; height:20px; }
+.cor.tl { top:10px; left:10px; border-top:2px solid rgba(0,255,180,.6); border-left:2px solid rgba(0,255,180,.6); }
+.cor.tr { top:10px; right:10px; border-top:2px solid rgba(0,255,180,.6); border-right:2px solid rgba(0,255,180,.6); }
+.cor.bl { bottom:10px; left:10px; border-bottom:2px solid rgba(0,255,180,.6); border-left:2px solid rgba(0,255,180,.6); }
+.cor.br { bottom:10px; right:10px; border-bottom:2px solid rgba(0,255,180,.6); border-right:2px solid rgba(0,255,180,.6); }
+
+#sbar { width:100%; display:flex; justify-content:space-between; padding:0 14px; }
+.st { font-size:10px; color:rgba(0,255,180,.65); letter-spacing:1.2px; }
+
+#infobar { width:100%; display:flex; justify-content:space-around; padding:6px 14px 0; }
+.info-box { background:rgba(0,0,0,.5); border:1px solid rgba(0,255,180,.35); border-radius:3px; padding:4px 12px; text-align:center; min-width:80px; }
+.info-label { font-size:8px; color:rgba(0,255,180,.5); letter-spacing:1.5px; display:block; }
+.info-val { font-size:16px; color:#fff; font-weight:700; letter-spacing:1px; display:block; }
+.info-unit { font-size:8px; color:rgba(0,255,180,.5); letter-spacing:1px; }
+
+#perm { position:fixed; inset:0; z-index:200; background:rgba(0,0,0,.93); display:flex; flex-direction:column; align-items:center; justify-content:center; gap:18px; padding:30px; }
+#perm h1 { color:#00ffb4; font-size:15px; letter-spacing:4px; text-align:center; }
+#perm p { color:rgba(0,255,180,.6); font-size:11px; text-align:center; line-height:1.9; letter-spacing:.8px; }
+#pbtn { background:transparent; border:1px solid #00ffb4; color:#00ffb4; padding:14px 40px; font-size:13px; letter-spacing:3px; cursor:pointer; font-family:'Courier New',monospace; border-radius:2px; }
+#pbtn:active { background:rgba(0,255,180,.12); }
+#perr { display:none; color:#ff6060; font-size:10px; text-align:center; line-height:1.7; letter-spacing:.8px; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <video id="vid" autoplay playsinline muted></video>
+  <div class="scanlines"></div>
+  <div class="cor tl"></div><div class="cor tr"></div>
+  <div class="cor bl"></div><div class="cor br"></div>
+  <div id="xhair"><div class="xh"></div><div class="xv"></div><div class="xring"></div><div class="xdot"></div></div>
+  <div id="overlay">
+    <div style="position:relative;width:100%">
+      <div id="tape-wrap"><div id="tape"></div></div>
+      <div id="ptr"><div id="ptr-tri"></div><div id="ptr-line"></div></div>
+    </div>
+    <div id="dbox">
+      <div id="dnum">000°</div>
+      <div id="dlbl">N</div>
+    </div>
+    <div style="width:100%">
+      <div id="infobar">
+        <div class="info-box">
+          <span class="info-label">ALTITUDE</span>
+          <span class="info-val" id="alt-val">--</span>
+          <span class="info-unit">m</span>
+        </div>
+        <div class="info-box">
+          <span class="info-label">TEMP</span>
+          <span class="info-val" id="temp-val">--</span>
+          <span class="info-unit">°C</span>
+        </div>
+        <div class="info-box">
+          <span class="info-label">ACCURACY</span>
+          <span class="info-val" id="acc-val">--</span>
+          <span class="info-unit">°</span>
+        </div>
+      </div>
+      <div id="sbar" style="margin-top:8px">
+        <span class="st" id="sl">COMPASS: --</span>
+        <span class="st" id="sm">◉ 00:00</span>
+        <span class="st" id="sr">AZI: --</span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="perm">
+  <h1>AR COMPASS HUD</h1>
+  <p>Camera, compass and location<br>access required.</p>
+  <button id="pbtn" onclick="startApp()">► START</button>
+  <p id="perr"></p>
+  <p style="font-size:9px;color:rgba(0,255,180,.35);margin-top:8px;letter-spacing:.5px">v2.0 — Android Chrome & iOS Safari</p>
+</div>
+
+<script>
+const DIRS = ['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WSW','W','WNW','NW','NNW'];
+const D8 = {0:'N',45:'NE',90:'E',135:'SE',180:'S',225:'SW',270:'W',315:'NW'};
+const PX = 14;
+
+// Smoothing — larger = smoother/slower, smaller = faster/jittery
+const SMOOTH = 0.06;
+
+let heading = 0, target = 0;
+// Kalman-like buffer for compass smoothing
+let headingBuffer = [];
+const BUFFER_SIZE = 8;
+
+function buildTape() {
+  const t = document.getElementById('tape');
+  t.innerHTML = '';
+  for (let d = -360; d <= 720; d++) {
+    const norm = ((d%360)+360)%360;
+    const tick = document.createElement('div');
+    tick.className = 'tick';
+    const line = document.createElement('div');
+    const lbl = document.createElement('div');
+    lbl.className = 'tlb';
+    if (norm % 45 === 0) {
+      line.className = 'tl maj';
+      lbl.textContent = D8[norm] || '';
+    } else if (norm % 10 === 0) {
+      line.className = 'tl sem';
+      lbl.textContent = String(norm).padStart(3,'0');
+    } else if (norm % 5 === 0) {
+      line.className = 'tl min';
+    } else {
+      line.className = 'tl xs';
+    }
+    tick.appendChild(line);
+    tick.appendChild(lbl);
+    t.appendChild(tick);
+  }
+}
+
+function updateUI(h) {
+  const ww = document.getElementById('tape-wrap').offsetWidth;
+  const offset = 360*PX + h*PX;
+  document.getElementById('tape').style.transform = `translateX(${ww/2 - offset - PX/2}px)`;
+  document.getElementById('dnum').textContent = String(Math.round(h)).padStart(3,'0') + '°';
+  document.getElementById('dlbl').textContent = DIRS[Math.round(h/22.5)%16];
+}
+
+function loop() {
+  let diff = target - heading;
+  if (diff > 180) diff -= 360;
+  if (diff < -180) diff += 360;
+  heading += diff * SMOOTH;
+  if (heading < 0) heading += 360;
+  if (heading >= 360) heading -= 360;
+  updateUI(heading);
+  requestAnimationFrame(loop);
+}
+
+// Circular mean for buffer smoothing
+function circularMean(angles) {
+  let sinSum = 0, cosSum = 0;
+  for (const a of angles) {
+    sinSum += Math.sin(a * Math.PI / 180);
+    cosSum += Math.cos(a * Math.PI / 180);
+  }
+  let mean = Math.atan2(sinSum / angles.length, cosSum / angles.length) * 180 / Math.PI;
+  if (mean < 0) mean += 360;
+  return mean;
+}
+
+function onOrient(e) {
+  let a = e.alpha;
+  if (a == null) return;
+  if (typeof e.webkitCompassHeading === 'number') {
+    a = e.webkitCompassHeading;
+  } else {
+    a = (360 - a) % 360;
+  }
+  // Add to buffer
+  headingBuffer.push(a);
+  if (headingBuffer.length > BUFFER_SIZE) headingBuffer.shift();
+  // Use circular mean
+  const smoothed = circularMean(headingBuffer);
+  target = smoothed;
+
+  const acc = e.webkitCompassAccuracy;
+  document.getElementById('sl').textContent = 'COMPASS: OK';
+  document.getElementById('sr').textContent = 'AZI: ' + Math.round(smoothed) + '°';
+  if (acc && acc > 0) document.getElementById('acc-val').textContent = Math.round(acc);
+}
+
+// GPS for altitude
+function startGPS() {
+  if (!navigator.geolocation) return;
+  navigator.geolocation.watchPosition(pos => {
+    const alt = pos.coords.altitude;
+    if (alt !== null && alt !== undefined) {
+      document.getElementById('alt-val').textContent = Math.round(alt);
+    } else {
+      document.getElementById('alt-val').textContent = '--';
+    }
+  }, () => {
+    document.getElementById('alt-val').textContent = '--';
+  }, { enableHighAccuracy: true, maximumAge: 5000 });
+}
+
+// Temperature via Open-Meteo (free, no key needed)
+async function fetchTemp() {
+  try {
+    const pos = await new Promise((res, rej) => navigator.geolocation.getCurrentPosition(res, rej, {timeout:8000}));
+    const lat = pos.coords.latitude.toFixed(4);
+    const lon = pos.coords.longitude.toFixed(4);
+    const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current_weather=true`;
+    const r = await fetch(url);
+    const d = await r.json();
+    if (d.current_weather && d.current_weather.temperature !== undefined) {
+      document.getElementById('temp-val').textContent = Math.round(d.current_weather.temperature);
+    }
+  } catch(e) {
+    document.getElementById('temp-val').textContent = '--';
+  }
+}
+
+let secs = 0;
+setInterval(() => {
+  secs++;
+  const m = String(Math.floor(secs/60)).padStart(2,'0');
+  const s = String(secs%60).padStart(2,'0');
+  document.getElementById('sm').textContent = '◉ ' + m + ':' + s;
+}, 1000);
+
+async function startApp() {
+  const btn = document.getElementById('pbtn');
+  const err = document.getElementById('perr');
+  btn.textContent = 'Loading...';
+  btn.disabled = true;
+
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
+    document.getElementById('vid').srcObject = stream;
+  } catch(e) {
+    err.style.display = 'block';
+    err.textContent = 'Camera unavailable. Compass works without video.';
+  }
+
+  let hasCompass = false;
+  if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
+    try {
+      const p = await DeviceOrientationEvent.requestPermission();
+      if (p === 'granted') {
+        window.addEventListener('deviceorientationabsolute', onOrient, true);
+        window.addEventListener('deviceorientation', onOrient, true);
+        hasCompass = true;
+      }
+    } catch(e) {}
+  } else if (typeof DeviceOrientationEvent !== 'undefined') {
+    window.addEventListener('deviceorientationabsolute', onOrient, true);
+    window.addEventListener('deviceorientation', onOrient, true);
+    hasCompass = true;
+  }
+
+  if (!hasCompass) {
+    document.getElementById('sl').textContent = 'COMPASS: SIM';
+    let sim = 0;
+    setInterval(() => { sim = (sim+0.4)%360; target = sim; }, 50);
+  }
+
+  startGPS();
+  fetchTemp();
+  setInterval(fetchTemp, 300000); // refresh temp every 5 min
+
+  buildTape();
+  loop();
+  document.getElementById('perm').style.display = 'none';
+}
+
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(()=>{});
+</script>
+</body>
+</html>
